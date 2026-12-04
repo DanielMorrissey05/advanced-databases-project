@@ -135,3 +135,5 @@ CREATE TABLE friend_request (
     UNIQUE (sender_id, receiver_id),
     CHECK (sender_id != receiver_id)
     );
+
+-- Indexes and Explain

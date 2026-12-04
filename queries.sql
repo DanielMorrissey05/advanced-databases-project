@@ -2,7 +2,7 @@
 -- Add any stored procedures, triggers, or views as needed here
 
 --User related queries
---1. Creating a new user account
+--1. This procedure creates a new user account
 DELIMITER //
 
 CREATE PROCEDURE create_account(
@@ -17,7 +17,7 @@ BEGIN
 END //
 DELIMITER ;
 
---2. Automatically create a wallet for a new user
+--2. This trigger creates a wallet for a new user
 DELIMITER //
 
 CREATE TRIGGER create_user_wallet
@@ -29,8 +29,8 @@ BEGIN
 END //
 DELIMITER ;
 
---3. Registering a new user account
-CALL create_account('Daniel Murphy', 'daniel.murphy@example.com', 'DemoPass501!', 'I enjoy playing FPS and puzzle games.');
+--3. This registers a new user account
+CALL create_account('Daniel Murphy', 'daniel.murphy@example.com', 'DemoPass16!', 'I enjoy playing FPS and puzzle games.');
 
 --4. Retrieve the new users account and wallet
 SELECT u.id, u.full_name, u.email, u.join_date, w.balance
@@ -38,7 +38,7 @@ FROM user u
 INNER JOIN wallet w ON u.id = w.user_id
 WHERE u.email = 'daniel.murphy@example.com';
 
---5. Adding funds to a users wallet
+--5. Add funds to a users wallet
 DELIMITER //
 
 CREATE PROCEDURE add_wallet_funds(
@@ -66,9 +66,9 @@ END //
 DELIMITER ;
 
 --6. Adding funds amount to the wallet
-CALL add_wallet_funds(501, 50.00);
+CALL add_wallet_funds(16, 50.00);
 
---7. Creating a user profile view
+--7. This is a user profile view
 CREATE VIEW user_profile AS
 SELECT u.id, u.full_name, u.bio, u.join_date, u.last_login,
 
@@ -91,7 +91,7 @@ FROM user_profile
 WHERE id = 2;
 
 --Store related queries
---1. Purchasing a game with a wallet balance
+--1. This procedure purchases a game with a wallet balance
 DELIMITER //
 
 CREATE PROCEDURE purchase_game(
@@ -145,7 +145,7 @@ BEGIN
 END //
 DELIMITER ;
 
---2. Automatically removes purchased games from the wishlist
+--2. This trigger automatically removes purchased games from the wishlist
 DELIMITER //
 
 CREATE TRIGGER remove_purchased_wishlist_game
@@ -158,16 +158,16 @@ BEGIN
 END //
 DELIMITER ;
 
---3. Purchasing a selected game
+--3. This purchases a selected game
 CALL purchase_game(16, 620);
 
---4. Retrieving the updated balance
+--4. this retrieves the users updated balance
 SELECT u.id, u.full_name, w.balance, w.updated_at
 FROM user u
 INNER JOIN wallet w ON u.id = w.user_id
 WHERE u.id = 16;
 
---5. Creating a purchase history view
+--5. This is a purchase history view
 CREATE VIEW purchase_history AS
 SELECT
     l.id AS purchase_id,
@@ -179,8 +179,474 @@ SELECT
 FROM library l
 INNER JOIN game g ON l.game_id = g.id;
 
---6. Retrieving a users purchase history
+--6. This retrieves a users purchase history
 SELECT *
 FROM purchase_history
-WHERE user_id = 501
+WHERE user_id = 16
 ORDER BY purchased_at DESC, purchase_id DESC;
+
+--Library and wishlist related queries
+--1. User starts playing a game with this procedure
+DELIMITER //
+
+CREATE PROCEDURE start_playing(
+    IN p_user_id BIGINT UNSIGNED,
+    IN p_game_id BIGINT UNSIGNED
+)
+BEGIN
+    DECLARE p_library BIGINT UNSIGNED;
+
+    START TRANSACTION;
+
+    SELECT id INTO p_library FROM library WHERE user_id = p_user_id AND game_id = p_game_id FOR UPDATE;
+
+    IF EXISTS (
+        SELECT 1
+        FROM play_session
+        WHERE user_id = p_user_id
+        AND game_id = p_game_id
+        AND end_time IS NULL
+    ) THEN
+        ROLLBACK;
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Game is currently being played';
+    END IF;
+
+    INSERT INTO play_session (user_id, game_id, start_time, end_time)
+    VALUES (p_user_id, p_game_id, NOW(), NULL);
+    COMMIT;
+END //
+DELIMITER ;
+
+--2. This trigger validates game ownership before play session starts
+DELIMITER //
+
+CREATE TRIGGER validate_game_ownership
+BEFORE INSERT ON play_session
+FOR EACH ROW
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM library
+        WHERE user_id = NEW.user_id
+        AND game_id = NEW.game_id
+    ) THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'User does not own this game';
+    END IF;
+END //
+DELIMITER ;
+
+--3. User starts playing a game
+CALL start_playing(16, 620);
+
+--4. User stops playing a game
+UPDATE play_session
+SET end_time = NOW()
+WHERE user_id = 16
+AND game_id = 620
+AND end_time IS NULL;
+
+--5. This lists a users owned games with their total playtime
+SELECT
+    g.id,
+    g.title,
+    ROUND(SUM(TIMESTAMPDIFF(SECOND,
+        ps.start_time,
+        ps.end_time
+    )), 0) / 3600, 2 AS total_hours
+FROM library l
+INNER JOIN game g ON l.game_id = g.id
+LEFT JOIN play_session ps ON l.user_id = ps.user_id
+    AND l.game_id = ps.game_id
+WHERE l.user_id = 2
+GROUP BY g.id, g.title
+ORDER BY total_hours DESC;
+
+--6. This retrieves when each owned game was last played
+SELECT
+    g.id,
+    g.title,
+    MAX(CASE WHEN ps.end_time IS NOT NULL THEN ps.end_time ELSE ps.start_time END) AS last_played
+FROM library l
+INNER JOIN game g ON l.game_id = g.id
+LEFT JOIN play_session ps ON l.user_id = ps.user_id
+    AND l.game_id = ps.game_id
+WHERE l.user_id = 2
+GROUP BY g.id, g.title
+ORDER BY last_played DESC;
+
+--7. Add a game to a users wishlist
+DELIMITER //
+
+CREATE PROCEDURE add_to_wishlist(
+    IN p_user_id BIGINT UNSIGNED,
+    IN p_game_id BIGINT UNSIGNED
+)
+BEGIN
+    DECLARE p_position INT;
+    DECLARE p_user BIGINT UNSIGNED;
+
+    START TRANSACTION;
+
+    SELECT id INTO p_user FROM user WHERE id = p_user_id FOR UPDATE;
+
+    IF p_user IS NULL THEN
+	ROLLBACK;
+	SIGNAL SQLSTATE '45000'
+	SET MESSAGE_TEXT = 'User not found';
+    END IF;
+
+    SELECT COALESCE(MAX(position), 0) + 1 INTO p_position
+    FROM wishlist
+    WHERE user_id = p_user_id;
+
+    INSERT INTO wishlist (user_id, game_id, position, added_at)
+    VALUES (p_user_id, p_game_id, p_position, CURRENT_DATE);
+
+    COMMIT;
+END //
+DELIMITER ;
+
+--9. Adding a selected game to a users wishlist
+CALL add_to_wishlist(16, 400);
+
+--10. This retrieves a users ordered wishlist with game details
+SELECT w.position, g.id, g.title, g.price, g.description, g.release_date, w.added_at
+FROM wishlist w
+INNER JOIN game g ON w.game_id = g.id
+WHERE w.user_id = 2
+ORDER BY w.position ASC;
+
+--Review and tag related queries
+--1. This trigger validates game ownership before reviewing the game
+DELIMITER //
+
+CREATE TRIGGER ensure_reviewer_owns_game
+BEFORE INSERT ON review
+FOR EACH ROW
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM library
+        WHERE user_id = NEW.user_id
+        AND game_id = NEW.game_id
+    ) THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'User does not own this game';
+    END IF;
+END //
+DELIMITER ;
+
+--2. Writing a review for a game
+DELIMITER //
+
+CREATE PROCEDURE review_a_game(
+    IN p_user_id BIGINT UNSIGNED,
+    IN p_game_id BIGINT UNSIGNED,
+    IN p_recommended ENUM('Yes', 'No'),
+    In p_review_text TEXT
+    )
+    BEGIN
+        INSERT INTO review(user_id, game_id, recommended, review_text, created_at, updated_at)
+        VALUES(p_user_id, p_game_id, p_recommended, p_review_text, CURRENT_DATE, CURRENT_DATE);
+    END //
+DELIMITER ;
+
+--3. Call a review to be made
+CALL review_a_game(16, 400, 'Yes', 'Great visuals and combat');
+
+--4. Voting a review helpful or unhelpful
+INSERT INTO review_vote (user_id, review_id, helpful, voted_at)
+VALUES (2, 2180, 'Yes', CURRENT_DATE);
+
+--5. This view displays a games review details
+CREATE VIEW game_review_details AS
+SELECT
+    r.id AS review_id,
+    r.user_id,
+    u.full_name,
+    g.id AS game_id,
+    g.title,
+    r.recommended,
+    r.review_text,
+    r.created_at,
+    r.updated_at,
+    COUNT(CASE WHEN rv.helpful = 'Yes' THEN 1 END) AS helpful_votes,
+    COUNT(CASE WHEN rv.helpful = 'No' THEN 1 END) AS unhelpful_votes
+FROM review r
+INNER JOIN game g ON r.game_id = g.id
+INNER JOIN user u ON r.user_id = u.id
+LEFT JOIN review_vote rv ON r.id = rv.review_id
+GROUP BY r.id, r.user_id, u.full_name, g.id, g.title, r.recommended, r.review_text, r.created_at, r.updated_at;
+
+--6. This lists a games reviews
+SELECT *
+FROM game_review_details
+WHERE game_id = 620
+ORDER BY created_at DESC;
+
+--7. A user applies a tag to a game with this procedure
+DELIMITER //
+
+CREATE PROCEDURE apply_tag_to_game(
+    IN p_user_id BIGINT UNSIGNED,
+    IN p_game_id BIGINT UNSIGNED,
+    IN p_tag_id BIGINT UNSIGNED
+)
+BEGIN
+    DECLARE p_game BIGINT UNSIGNED;
+
+    START TRANSACTION;
+
+    SELECT id INTO p_game FROM game WHERE id = p_game_id FOR UPDATE;
+
+    IF p_game IS NULL THEN
+        ROLLBACK;
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Game not found';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM user
+        WHERE id = p_user_id
+    ) THEN
+        ROLLBACK;
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'User not found';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM tag
+        WHERE id = p_tag_id
+    ) THEN
+        ROLLBACK;
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Tag not found';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM user_game_tag
+        WHERE user_id = p_user_id
+        AND game_id = p_game_id
+        AND tag_id = p_tag_id
+    ) THEN
+        ROLLBACK;
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'User already applied this tag';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM game_tag
+        WHERE game_id = p_game_id
+        AND tag_id = p_tag_id
+    ) THEN
+        INSERT INTO game_tag (game_id, tag_id, votes)
+        VALUES (p_game_id, p_tag_id, 0);
+    END IF;
+
+    INSERT INTO user_game_tag (user_id, game_id, tag_id, applied_at)
+    VALUES (p_user_id, p_game_id, p_tag_id, CURRENT_DATE);
+END //
+DELIMITER ;
+
+--8. The user successfully applies a tag to a game
+CALL apply_tag_to_game(16, 620, 10);
+
+--Social Feature related queries
+--1. This trigger prevents duplicate friend requests on both sides
+DELIMITER //
+
+CREATE TRIGGER prevent_duplicate_friend_requests
+BEFORE INSERT ON friend_request
+FOR EACH ROW
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM friend_request
+        WHERE (sender_id = NEW.sender_id
+        AND receiver_id = NEW.receiver_id)
+        OR (sender_id = NEW.receiver_id
+        AND receiver_id = NEW.sender_id)
+    ) THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'A friend request already exists between these users';
+    END IF;
+END //
+DELIMITER ;
+
+--2. The user sends a friend request
+DELIMITER //
+
+CREATE PROCEDURE send_a_friend_request(
+        IN p_sender_id BIGINT UNSIGNED,
+        IN p_receiver_id BIGINT UNSIGNED
+    )
+    BEGIN
+
+    INSERT INTO friend_request (sender_id, receiver_id, status, requested_at)
+    VALUES (p_sender_id, p_receiver_id, 'Pending', CURRENT_DATE);
+   END //
+DELIMITER ;
+
+--3. Calling to send the request
+CALL send_a_friend_request(16, 2);
+
+--4. This lists a users incoming pending friend requests
+SELECT *
+FROM friend_request
+WHERE receiver_id = 2
+AND status = 'Pending';
+
+--5. User accepts a pending friend request
+UPDATE friend_request
+SET status = 'Accepted'
+WHERE sender_id = 501
+AND receiver_id = 2
+AND status = 'Pending';
+
+--6. User declines a pending friend request
+UPDATE friend_request
+SET status = 'Declined'
+WHERE sender_id = 3
+AND receiver_id = 2
+AND status = 'Pending';
+
+--7. This view displays mutual friends
+CREATE VIEW user_friends AS
+SELECT
+    fr.sender_id AS user_id,
+    fr.receiver_id AS friend_id,
+    u.full_name AS friend_name
+FROM friend_request fr
+INNER JOIN user u ON fr.receiver_id = u.id
+WHERE fr.status = 'Accepted'
+
+UNION
+
+SELECT
+    fr.receiver_id AS user_id,
+    fr.sender_id AS friend_id,
+    u.full_name AS friend_name
+FROM friend_request fr
+INNER JOIN user u ON fr.sender_id = u.id
+WHERE fr.status = 'Accepted';
+
+--8. This lists a users friends
+SELECT *
+FROM user_friends
+WHERE user_id = 501
+ORDER BY friend_name ASC;
+
+--Search and browse related queries
+--1. This searches for games by title using case insensitive matches
+SELECT
+    id AS game_id,
+    title,
+    price,
+    release_date
+FROM game
+WHERE LOWER(title) LIKE LOWER('%portal%')
+ORDER BY title ASC;
+
+--2. This view displays a games total tag votes
+CREATE VIEW total_game_tag_votes AS
+SELECT
+    gt.game_id,
+    gt.tag_id,
+    gt.votes AS original_votes,
+    COUNT(ugt.id) AS new_votes,
+    gt.votes + COUNT(ugt.id) AS total_votes
+FROM game_tag gt
+LEFT JOIN user_game_tag ugt
+    ON gt.game_id = ugt.game_id
+    AND gt.tag_id = ugt.tag_id
+GROUP BY gt.game_id, gt.tag_id, gt.votes;
+
+--3. This browses 20 games with the most votes for a given tag
+SELECT
+    gt.game_id,
+    g.title,
+    g.price,
+    t.name AS tag_name,
+    gt.total_votes
+FROM total_game_tag_votes gt
+INNER JOIN game g ON gt.game_id = g.id
+INNER JOIN tag t ON gt.tag_id = t.id
+WHERE gt.tag_id = 10
+ORDER BY gt.total_votes DESC, gt.game_id ASC
+LIMIT 20;
+
+--Game statistics related queries
+--1. This view displays a games ownership statistics
+CREATE VIEW game_owners_stats AS
+SELECT
+    g.id AS game_id,
+    COUNT(l.user_id) AS total_owners
+FROM game g
+LEFT JOIN library l ON g.id = l.game_id
+GROUP BY g.id;
+
+--2. This view displays a games playtime statistics
+CREATE VIEW game_playtime_stats AS
+SELECT
+    g.id AS game_id,
+    CASE
+        WHEN SUM(TIMESTAMPDIFF(SECOND, ps.start_time, ps.end_time)) IS NULL THEN 0
+        ELSE ROUND(SUM(TIMESTAMPDIFF(SECOND, ps.start_time, ps.end_time)) / 3600, 2)
+    END AS total_hours
+FROM game g
+LEFT JOIN play_session ps ON g.id = ps.game_id
+GROUP BY g.id;
+
+--3. This view displays a games review statistics
+CREATE VIEW game_review_stats AS
+SELECT
+    g.id AS game_id,
+    COUNT(r.id) AS total_reviews,
+    ROUND(
+        COUNT(CASE WHEN r.recommended = 'Yes' THEN 1 END)
+        * 100.0 / NULLIF(COUNT(r.id), 0), 2
+    ) AS recommended_percentage
+FROM game g
+LEFT JOIN review r ON g.id = r.game_id
+GROUP BY g.id;
+
+--4. This view combines all the statistics together
+CREATE VIEW game_statistics AS
+SELECT
+    g.id AS game_id,
+    g.title,
+    gos.total_owners,
+    gps.total_hours,
+    grs.total_reviews,
+    grs.recommended_percentage
+FROM game g
+INNER JOIN game_owners_stats gos ON g.id = gos.game_id
+INNER JOIN game_playtime_stats gps ON g.id = gps.game_id
+INNER JOIN game_review_stats grs ON g.id = grs.game_id;
+
+--5. This retrieves the statistics for a specific game
+SELECT *
+FROM game_statistics
+WHERE game_id = 620;
+
+--This procedure helps delete a user and all their data
+DELIMITER //
+
+CREATE PROCEDURE delete_user(
+    IN p_user_id BIGINT UNSIGNED
+)
+BEGIN
+    DELETE FROM user
+    WHERE id = p_user_id;
+END //
+DELIMITER ;
+
+--This calls for a user to be deleted
+
+CALL delete_user(16);

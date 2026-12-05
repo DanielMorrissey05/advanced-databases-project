@@ -137,3 +137,95 @@ CREATE TABLE friend_request (
     );
 
 -- Indexes and Explain
+--1. This composite index improves loading of incoming pending friend requests and optimises filtering
+CREATE INDEX friend_receiver_status
+ON friend_request (receiver_id, status);
+
+-- The following Explain
+EXPLAIN
+SELECT *
+FROM friend_request
+WHERE receiver_id = 2
+AND status = 'Pending';
+
+--2. This composite index finds a specific users purchases more efficiently and improves sorting
+CREATE INDEX user_library_date
+ON library (user_id, purchased_at);
+
+--The following EXPLAIN
+EXPLAIN
+SELECT *
+FROM purchase_history
+WHERE user_id = 501
+ORDER BY purchased_at DESC, purchase_id DESC;
+
+--3. This composite index finds a games reviews reccomendation stats directly 
+CREATE INDEX recommended_game
+ON review (game_id, recommended);
+
+--The following EXPLAIN
+
+EXPLAIN
+SELECT *
+FROM game_review_stats
+WHERE game_id = 620;
+
+--4. This covering index allows helpful and unhelpful review votes to be counted directly
+CREATE INDEX review_helpful_votes
+ON review_vote (review_id, helpful);
+
+--The following EXPLAIN
+EXPLAIN
+SELECT
+    COUNT(CASE WHEN helpful = 'Yes' THEN 1 END) AS helpful_votes,
+    COUNT(CASE WHEN helpful = 'No' THEN 1 END) AS unhelpful_votes
+FROM review_vote
+WHERE review_id = 2180;
+
+--5. This covering index avoids unnecessary game playtime row lookups and improves calculations
+CREATE INDEX game_session_playtime
+ON play_session (game_id, start_time, end_time);
+
+--The following EXPLAIN
+
+EXPLAIN
+SELECT *
+FROM game_playtime
+WHERE game_id = 620;
+
+--Users roles and permissions
+--The roles of the database, the steam app user, store editor, customer support and the database admin
+CREATE ROLE IF NOT EXISTS 'steam_app';
+
+CREATE ROLE IF NOT EXISTS 'store_editor';
+
+CREATE ROLE IF NOT EXISTS 'customer_support';
+
+CREATE ROLE IF NOT EXISTS 'database_admin';
+
+--Example users for each role
+CREATE USER IF NOT EXISTS 'steam_app'@'localhost' IDENTIFIED BY 'appuserpassword123';
+
+CREATE USER IF NOT EXISTS 'store_editor'@'localhost' IDENTIFIED BY 'editorpassword123';
+
+CREATE USER IF NOT EXISTS 'customer_support'@'localhost' IDENTIFIED BY 'supportpassword123';
+
+CREATE USER IF NOT EXISTS 'database_admin'@'localhost' IDENTIFIED BY 'adminpassword123';
+
+--Granting the roles to each user
+GRANT 'steam_app' TO 'steam_app'@'localhost';
+
+GRANT 'store_editor' TO 'store_editor'@'localhost';
+
+GRANT 'customer_support' TO 'customer_support'@'localhost';
+
+GRANT 'database_admin' TO 'database_admin'@'localhost';
+
+--Setting the default roles to each user
+SET DEFAULT ROLE 'steam_app' TO 'steam_app'@'localhost';
+
+SET DEFAULT ROLE 'store_editor' TO 'store_editor'@'localhost';
+
+SET DEFAULT ROLE 'customer_support' TO 'customer_support'@'localhost';
+
+SET DEFAULT ROLE 'database_admin' TO 'database_admin'@'localhost';

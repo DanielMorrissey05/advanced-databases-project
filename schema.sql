@@ -195,31 +195,31 @@ WHERE game_id = 620;
 
 --Users roles and permissions
 --The roles of the database, the steam app user, store editor, customer support and the database admin
-CREATE ROLE IF NOT EXISTS 'steam_app';
+CREATE ROLE 'steam_app';
 
-CREATE ROLE IF NOT EXISTS 'store_editor';
+CREATE ROLE 'store_editor';
 
-CREATE ROLE IF NOT EXISTS 'customer_support';
+CREATE ROLE 'customer_support';
 
-CREATE ROLE IF NOT EXISTS 'database_admin';
+CREATE ROLE 'database_admin';
 
 --Example users for each role
-CREATE USER IF NOT EXISTS 'steam_app'@'localhost' IDENTIFIED BY 'appuserpassword123';
+CREATE USER 'app_user'@'%' IDENTIFIED BY 'appuserpassword123';
 
-CREATE USER IF NOT EXISTS 'store_editor'@'localhost' IDENTIFIED BY 'editorpassword123';
+CREATE USER 'evie_editor'@'%' IDENTIFIED BY 'editorpassword123';
 
-CREATE USER IF NOT EXISTS 'customer_support'@'localhost' IDENTIFIED BY 'supportpassword123';
+CREATE USER 'matt_support'@'%' IDENTIFIED BY 'supportpassword123';
 
-CREATE USER IF NOT EXISTS 'database_admin'@'localhost' IDENTIFIED BY 'adminpassword123';
+CREATE USER 'dan_admin'@'%' IDENTIFIED BY 'adminpassword123';
 
 --Granting the roles to each user
-GRANT 'steam_app' TO 'steam_app'@'localhost';
+GRANT 'steam_app' TO 'app_user'@'%';
 
-GRANT 'store_editor' TO 'store_editor'@'localhost';
+GRANT 'store_editor' TO 'evie_editor'@'%';
 
-GRANT 'customer_support' TO 'customer_support'@'localhost';
+GRANT 'customer_support' TO 'matt_support'@'%';
 
-GRANT 'database_admin' TO 'database_admin'@'localhost';
+GRANT 'database_admin' TO 'dan_admin'@'%';
 
 --Setting the default roles to each user
 SET DEFAULT ROLE 'steam_app' TO 'steam_app'@'localhost';
@@ -229,3 +229,48 @@ SET DEFAULT ROLE 'store_editor' TO 'store_editor'@'localhost';
 SET DEFAULT ROLE 'customer_support' TO 'customer_support'@'localhost';
 
 SET DEFAULT ROLE 'database_admin' TO 'database_admin'@'localhost';
+
+--App has read only access to the game catalogue and player data
+GRANT SELECT ON steam.game TO 'steam_app'@'%';
+GRANT SELECT ON steam.company TO 'steam_app'@'%';
+GRANT SELECT ON steam.genre TO 'steam_app'@'%';
+GRANT SELECT ON steam.category TO 'steam_app'@'%';
+GRANT SELECT ON steam.tag TO 'steam_app'@'%';
+GRANT SELECT ON steam.language TO 'steam_app'@'%';
+GRANT SELECT ON steam.game_company TO 'steam_app'@'%';
+GRANT SELECT ON steam.game_genre TO 'steam_app'@'%';
+GRANT SELECT ON steam.game_category TO 'steam_app'@'%';
+GRANT SELECT ON steam.game_tag TO 'steam_app'@'%';
+GRANT SELECT ON steam.game_language TO 'steam_app'@'%';
+GRANT SELECT ON steam.user TO 'steam_app'@'%';
+GRANT SELECT ON steam.wallet TO 'steam_app'@'%';
+GRANT SELECT ON steam.library TO 'steam_app'@'%';
+GRANT SELECT ON steam.wishlist TO 'steam_app'@'%';
+GRANT SELECT ON steam.play_session TO 'steam_app'@'%';
+GRANT SELECT ON steam.review TO 'steam_app'@'%';
+GRANT SELECT ON steam.review_vote TO 'steam_app'@'%';
+GRANT SELECT ON steam.review_comment TO 'steam_app'@'%';
+GRANT SELECT ON steam.user_game_tag TO 'steam_app'@'%';
+GRANT SELECT ON steam.friend_request TO 'steam_app'@'%';
+
+--Editors add and correct games, companies, genres, tags and languages, and change prices
+GRANT SELECT, INSERT, UPDATE ON steam.game TO 'store_editor'@'%';
+GRANT SELECT, INSERT, UPDATE ON steam.company TO 'store_editor'@'%';
+GRANT SELECT, INSERT, UPDATE ON steam.genre TO 'store_editor'@'%';
+GRANT SELECT, INSERT, UPDATE ON steam.category TO 'store_editor'@'%';
+GRANT SELECT, INSERT, UPDATE ON steam.tag TO 'store_editor'@'%';
+GRANT SELECT, INSERT, UPDATE ON steam.language TO 'store_editor'@'%';
+GRANT SELECT, INSERT, UPDATE ON steam.game_company TO 'store_editor'@'%';
+GRANT SELECT, INSERT, UPDATE ON steam.game_genre TO 'store_editor'@'%';
+GRANT SELECT, INSERT, UPDATE ON steam.game_category TO 'store_editor'@'%';
+GRANT SELECT, INSERT, UPDATE ON steam.game_tag TO 'store_editor'@'%';
+GRANT SELECT, INSERT, UPDATE ON steam.game_language TO 'store_editor'@'%';
+
+--Customer support sees players accounts, purchases and wallets but not passwords
+GRANT SELECT (id, full_name, email, bio, join_date, last_login) ON steam.user TO 'customer_support'@'%';
+GRANT SELECT ON steam.wallet TO 'customer_support'@'%';
+GRANT SELECT ON steam.library TO 'customer_support'@'%';
+GRANT SELECT ON steam.game TO 'customer_support'@'%';
+
+--Database admin has full access to everything
+GRANT ALL PRIVILEGES ON steam.* TO 'database_admin'@'%';

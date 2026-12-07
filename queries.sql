@@ -12,6 +12,20 @@ CREATE PROCEDURE create_account(
     IN p_bio VARCHAR(255)
 )
 BEGIN
+    IF p_password IS NULL OR CHAR_LENGTH(p_password) < 8 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Password must be at least 8 characters';
+    END IF;
+    
+    IF EXISTS (
+        SELECT 1
+        FROM user
+        WHERE email = p_email
+    ) THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Email is already registered';
+    END IF;
+
     INSERT INTO user (full_name, email, password, bio, join_date, last_login)
     VALUES (p_full_name, p_email, p_password, p_bio, CURRENT_DATE, CURRENT_DATE);
 END //
@@ -297,6 +311,38 @@ BEGIN
 	SET MESSAGE_TEXT = 'User not found';
     END IF;
 
+    IF NOT EXISTS ( 
+        SELECT 1 
+        FROM game
+        WHERE id = p_game_id
+    ) THEN 
+        ROLLBACK;
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Game not found';
+        END IF;
+
+        IF EXISTS ( 
+        SELECT 1 
+        FROM library
+        WHERE user_id = p_user_id
+        AND game_id = p_game_id
+    ) THEN 
+        ROLLBACK;
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'User already owns this game';
+        END IF;
+
+        IF EXISTS ( 
+        SELECT 1 
+        FROM wishlist
+        WHERE user_id = p_user_id
+        AND game_id = p_game_id
+    ) THEN 
+        ROLLBACK;
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Game is already in wishlist';
+        END IF;
+
     SELECT COALESCE(MAX(position), 0) + 1 INTO p_position
     FROM wishlist
     WHERE user_id = p_user_id;
@@ -344,21 +390,38 @@ DELIMITER //
 CREATE PROCEDURE review_a_game(
     IN p_user_id BIGINT UNSIGNED,
     IN p_game_id BIGINT UNSIGNED,
-    IN p_recommended ENUM('Yes', 'No'),
+    IN p_rating TINYINT UNSIGNED,
+    IN p_recommended ENUM('Yes', 'Neutral', 'No'),
     In p_review_text TEXT
     )
     BEGIN
-        INSERT INTO review(user_id, game_id, recommended, review_text, created_at, updated_at)
-        VALUES(p_user_id, p_game_id, p_recommended, p_review_text, CURRENT_DATE, CURRENT_DATE);
+
+        IF EXISTS (
+            SELECT 1
+            FROM review
+            WHERE user_id = p_user_id
+            AND game_id = p_game_id
+        ) THEN 
+            SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'User already reviewed this game';
+            END IF;
+
+        IF p_rating IS NULL OR p_rating NOT BETWEEN 1 AND 5 THEN
+            SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Rating must be between 1 and 5';
+        END IF;
+        
+        INSERT INTO review(user_id, game_id, recommended, rating, review_text, created_at, updated_at)
+        VALUES(p_user_id, p_game_id, p_recommended, p_rating, p_review_text, CURRENT_DATE, CURRENT_DATE);
     END //
 DELIMITER ;
 
 --3. Call a review to be made
-CALL review_a_game(16, 400, 'Yes', 'Great visuals and combat');
+CALL review_a_game(16, 620, 'Yes', 'Great visuals and combat');
 
 --4. Voting a review helpful or unhelpful
 INSERT INTO review_vote (user_id, review_id, helpful, voted_at)
-VALUES (2, 2180, 'Yes', CURRENT_DATE);
+VALUES (2, 10, 'Yes', CURRENT_DATE);
 
 --5. This view displays a games review details
 CREATE VIEW game_review_details AS
@@ -369,6 +432,7 @@ SELECT
     g.id AS game_id,
     g.title,
     r.recommended,
+    r.rating,
     r.review_text,
     r.created_at,
     r.updated_at,
@@ -378,7 +442,7 @@ FROM review r
 INNER JOIN game g ON r.game_id = g.id
 INNER JOIN user u ON r.user_id = u.id
 LEFT JOIN review_vote rv ON r.id = rv.review_id
-GROUP BY r.id, r.user_id, u.full_name, g.id, g.title, r.recommended, r.review_text, r.created_at, r.updated_at;
+GROUP BY r.id, r.user_id, u.full_name, g.id, g.title, r.recommended, r.rating, r.review_text, r.created_at, r.updated_at;
 
 --6. This lists a games reviews
 SELECT *
@@ -451,6 +515,8 @@ BEGIN
 
     INSERT INTO user_game_tag (user_id, game_id, tag_id, applied_at)
     VALUES (p_user_id, p_game_id, p_tag_id, CURRENT_DATE);
+
+    COMMIT;
 END //
 DELIMITER ;
 
@@ -505,7 +571,7 @@ AND status = 'Pending';
 --5. User accepts a pending friend request
 UPDATE friend_request
 SET status = 'Accepted'
-WHERE sender_id = 501
+WHERE sender_id = 16
 AND receiver_id = 2
 AND status = 'Pending';
 
@@ -608,10 +674,19 @@ CREATE VIEW game_review_stats AS
 SELECT
     g.id AS game_id,
     COUNT(r.id) AS total_reviews,
+    ROUND(AVG(r.rating), 2) AS average_rating,
     ROUND(
         COUNT(CASE WHEN r.recommended = 'Yes' THEN 1 END)
         * 100.0 / NULLIF(COUNT(r.id), 0), 2
-    ) AS recommended_percentage
+    ) AS recommended_percentage,
+    ROUND(
+        COUNT(CASE WHEN r.recommended = 'Neutral' THEN 1 END)
+        * 100.0 / NULLIF(COUNT(r.id), 0), 2
+    ) AS neutral_percentage,
+    ROUND(
+        COUNT(CASE WHEN r.recommended = 'No' THEN 1 END)
+        * 100.0 / NULLIF(COUNT(r.id), 0), 2
+    ) AS not_recommended_percentage
 FROM game g
 LEFT JOIN review r ON g.id = r.game_id
 GROUP BY g.id;
@@ -624,7 +699,10 @@ SELECT
     gos.total_owners,
     gps.total_hours,
     grs.total_reviews,
-    grs.recommended_percentage
+    grs.average_rating,
+    grs.recommended_percentage,
+    grs.neutral_percentage,
+    grs.not_recommended_percentage
 FROM game g
 INNER JOIN game_owners_stats gos ON g.id = gos.game_id
 INNER JOIN game_playtime_stats gps ON g.id = gps.game_id

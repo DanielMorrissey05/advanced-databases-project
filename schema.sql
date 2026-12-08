@@ -223,55 +223,71 @@ GRANT 'customer_support' TO 'matt_support'@'%';
 GRANT 'database_admin' TO 'dan_admin'@'%';
 
 --Setting the default roles to each user
-SET DEFAULT ROLE 'steam_app' TO 'steam_app'@'localhost';
+SET DEFAULT ROLE 'steam_app' TO 'app_user'@'%';
 
-SET DEFAULT ROLE 'store_editor' TO 'store_editor'@'localhost';
+SET DEFAULT ROLE 'store_editor' TO 'evie_editor'@'%';
 
-SET DEFAULT ROLE 'customer_support' TO 'customer_support'@'localhost';
+SET DEFAULT ROLE 'customer_support' TO 'matt_support'@'%';
 
-SET DEFAULT ROLE 'database_admin' TO 'database_admin'@'localhost';
+SET DEFAULT ROLE 'database_admin' TO 'dan_admin'@'%';
 
 --App has read only access to the game catalogue and player data
-GRANT SELECT ON steam.game TO 'steam_app'@'%';
-GRANT SELECT ON steam.company TO 'steam_app'@'%';
-GRANT SELECT ON steam.genre TO 'steam_app'@'%';
-GRANT SELECT ON steam.category TO 'steam_app'@'%';
-GRANT SELECT ON steam.tag TO 'steam_app'@'%';
-GRANT SELECT ON steam.language TO 'steam_app'@'%';
-GRANT SELECT ON steam.game_company TO 'steam_app'@'%';
-GRANT SELECT ON steam.game_genre TO 'steam_app'@'%';
-GRANT SELECT ON steam.game_category TO 'steam_app'@'%';
-GRANT SELECT ON steam.game_tag TO 'steam_app'@'%';
-GRANT SELECT ON steam.game_language TO 'steam_app'@'%';
-GRANT SELECT ON steam.user TO 'steam_app'@'%';
-GRANT SELECT ON steam.wallet TO 'steam_app'@'%';
-GRANT SELECT ON steam.library TO 'steam_app'@'%';
-GRANT SELECT ON steam.wishlist TO 'steam_app'@'%';
-GRANT SELECT ON steam.play_session TO 'steam_app'@'%';
-GRANT SELECT ON steam.review TO 'steam_app'@'%';
-GRANT SELECT ON steam.review_vote TO 'steam_app'@'%';
-GRANT SELECT ON steam.review_comment TO 'steam_app'@'%';
-GRANT SELECT ON steam.user_game_tag TO 'steam_app'@'%';
-GRANT SELECT ON steam.friend_request TO 'steam_app'@'%';
+GRANT SELECT ON steam.game TO 'app_user'@'%';
+GRANT SELECT ON steam.company TO 'app_user'@'%';
+GRANT SELECT ON steam.genre TO 'app_user'@'%';
+GRANT SELECT ON steam.category TO 'app_user'@'%';
+GRANT SELECT ON steam.tag TO 'app_user'@'%';
+GRANT SELECT ON steam.language TO 'app_user'@'%';
+GRANT SELECT ON steam.game_company TO 'app_user'@'%';
+GRANT SELECT ON steam.game_genre TO 'app_user'@'%';
+GRANT SELECT ON steam.game_category TO 'app_user'@'%';
+GRANT SELECT ON steam.game_tag TO 'app_user'@'%';
+GRANT SELECT ON steam.game_language TO 'app_user'@'%';
+GRANT SELECT ON steam.user TO 'app_user'@'%';
+GRANT SELECT ON steam.wallet TO 'app_user'@'%';
+GRANT SELECT ON steam.library TO 'app_user'@'%';
+GRANT SELECT ON steam.wishlist TO 'app_user'@'%';
+GRANT SELECT ON steam.play_session TO 'app_user'@'%';
+GRANT SELECT ON steam.review TO 'app_user'@'%';
+GRANT SELECT ON steam.review_vote TO 'app_user'@'%';
+GRANT SELECT ON steam.review_comment TO 'app_user'@'%';
+GRANT SELECT ON steam.user_game_tag TO 'app_user'@'%';
+GRANT SELECT ON steam.friend_request TO 'app_user'@'%';
 
 --Editors add and correct games, companies, genres, tags and languages, and change prices
-GRANT SELECT, INSERT, UPDATE ON steam.game TO 'store_editor'@'%';
-GRANT SELECT, INSERT, UPDATE ON steam.company TO 'store_editor'@'%';
-GRANT SELECT, INSERT, UPDATE ON steam.genre TO 'store_editor'@'%';
-GRANT SELECT, INSERT, UPDATE ON steam.category TO 'store_editor'@'%';
-GRANT SELECT, INSERT, UPDATE ON steam.tag TO 'store_editor'@'%';
-GRANT SELECT, INSERT, UPDATE ON steam.language TO 'store_editor'@'%';
-GRANT SELECT, INSERT, UPDATE ON steam.game_company TO 'store_editor'@'%';
-GRANT SELECT, INSERT, UPDATE ON steam.game_genre TO 'store_editor'@'%';
-GRANT SELECT, INSERT, UPDATE ON steam.game_category TO 'store_editor'@'%';
-GRANT SELECT, INSERT, UPDATE ON steam.game_tag TO 'store_editor'@'%';
-GRANT SELECT, INSERT, UPDATE ON steam.game_language TO 'store_editor'@'%';
+GRANT SELECT, INSERT, UPDATE ON steam.game TO 'evie_editor'@'%';
+GRANT SELECT, INSERT, UPDATE ON steam.company TO 'evie_editor'@'%';
+GRANT SELECT, INSERT, UPDATE ON steam.genre TO 'evie_editor'@'%';
+GRANT SELECT, INSERT, UPDATE ON steam.category TO 'evie_editor'@'%';
+GRANT SELECT, INSERT, UPDATE ON steam.tag TO 'evie_editor'@'%';
+GRANT SELECT, INSERT, UPDATE ON steam.language TO 'evie_editor'@'%';
+GRANT SELECT, INSERT, UPDATE ON steam.game_company TO 'evie_editor'@'%';
+GRANT SELECT, INSERT, UPDATE ON steam.game_genre TO 'evie_editor'@'%';
+GRANT SELECT, INSERT, UPDATE ON steam.game_category TO 'evie_editor'@'%';
+GRANT SELECT, INSERT, UPDATE ON steam.game_tag TO 'evie_editor'@'%';
+GRANT SELECT, INSERT, UPDATE ON steam.game_language TO 'evie_editor'@'%';
 
 --Customer support sees players accounts, purchases and wallets but not passwords
-GRANT SELECT (id, full_name, email, bio, join_date, last_login) ON steam.user TO 'customer_support'@'%';
-GRANT SELECT ON steam.wallet TO 'customer_support'@'%';
-GRANT SELECT ON steam.library TO 'customer_support'@'%';
-GRANT SELECT ON steam.game TO 'customer_support'@'%';
+GRANT SELECT (id, full_name, email, bio, join_date, last_login) ON steam.user TO 'matt_support'@'%';
+GRANT SELECT ON steam.wallet TO 'matt_support'@'%';
+GRANT SELECT ON steam.library TO 'matt_support'@'%';
+GRANT SELECT ON steam.game TO 'matt_support'@'%';
 
 --Database admin has full access to everything
-GRANT ALL PRIVILEGES ON steam.* TO 'database_admin'@'%';
+GRANT ALL PRIVILEGES ON steam.* TO 'dan_admin'@'%';
+
+--This procedure helps delete a user and all their data
+DELIMITER //
+
+CREATE PROCEDURE delete_user(
+    IN p_user_id BIGINT UNSIGNED
+)
+BEGIN
+    DELETE FROM user
+    WHERE id = p_user_id;
+END //
+DELIMITER ;
+
+--This calls for a user to be deleted
+
+CALL delete_user(16);
